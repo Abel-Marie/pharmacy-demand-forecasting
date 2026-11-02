@@ -1,0 +1,68 @@
+[project]
+name = "pharmacy-demand-forecasting"
+version = "0.0.1"
+description = "Multi-store and drug-class pharmacy demand forecasting turned into reorder points."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = { text = "MIT" }
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.2,<3",
+    "pyarrow>=15",
+    "duckdb>=1.0",
+    "pandera>=0.20",
+    "lightgbm>=4.3",
+    "holidays>=0.50",
+    "pydantic>=2.6",
+    "pydantic-settings>=2.2",
+    "pyyaml>=6.0",
+    "tabulate>=0.10.0",
+]
+
+[project.optional-dependencies]
+tracking = ["mlflow-skinny>=2.12"]
+dashboard = ["streamlit>=1.33", "plotly>=5.20"]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.4",
+    "mypy>=1.10",
+    "pytest>=8.0",
+    "pre-commit>=3.7",
+    "pandas-stubs>=2.2",
+    "types-PyYAML>=6.0",
+]
+
+[project.scripts]
+pdf-pipeline = "pharmacy_demand_forecasting.pipeline:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pharmacy_demand_forecasting"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "NPY", "PD", "RUF"]
+ignore = ["PD010", "PD011", "RUF001", "RUF002", "RUF003"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = [
+    # pandas 2.x internals vs numpy >= 2.5; not our code
+    "ignore:The 'generic' unit for NumPy timedelta:DeprecationWarning",
+]

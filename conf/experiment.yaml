@@ -1,0 +1,33 @@
+# Forecast horizons, backtest cutoffs, and inventory policy grid.
+stores:
+  horizon_days: 42          # 6-week horizon
+  n_cutoffs: 4
+  cutoff_step_days: 42
+  season_length: 7
+  quantiles: [0.1, 0.5, 0.9]
+  train_origins: 16         # origins sampled per training window (one per week)
+atc:
+  horizon_days: 28
+  n_cutoffs: 4
+  cutoff_step_days: 28
+  season_length: 7
+  quantiles: [0.1, 0.5, 0.9]
+  train_origins: 104
+atc_classes: [M01AB, M01AE, N02BA, N02BE, N05B, N05C, R03, R06]
+rx_dominant: [N05B, N05C, R03]
+otc_dominant: [M01AB, M01AE, N02BA, N02BE, R06]
+inventory:
+  review_period_days: 7
+  lead_times_days: [2, 5, 7]
+  service_levels: [0.90, 0.95, 0.98]
+  ma_window_days: 28
+  sim_weeks: 52
+lgbm:
+  n_estimators: 400
+  learning_rate: 0.05
+  num_leaves: 63
+  min_child_samples: 50
+  subsample: 0.8
+  subsample_freq: 1
+  colsample_bytree: 0.8
+  verbose: -1
