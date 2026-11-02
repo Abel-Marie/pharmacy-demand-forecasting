@@ -79,7 +79,8 @@ class FittedLGBM:
     point: lgb.Booster
     quantile_models: dict[float, lgb.Booster]
     conformal_offset: float  # in scaled-target units
-    residual_frame: pd.DataFrame  # columns s, origin, h, r: P50 residuals on recent origins
+    residual_frame: pd.DataFrame  # columns s, origin, h, r: in-sample P50 residuals
+    oos_residual_frame: pd.DataFrame | None = None  # same, out-of-sample on the calib window
 
     def predict_frame(self, rows: pd.DataFrame) -> pd.DataFrame:
         out = pd.DataFrame(index=rows.index)
@@ -109,6 +110,7 @@ def fit_global_lgbm(
     qmodels = {q: _train(train, features, cat, "quantile", cfg, alpha=q) for q in cfg.quantiles}
 
     offset = 0.0
+    oos_residuals = None
     lo, hi = min(cfg.quantiles), max(cfg.quantiles)
     if cfg.conformal and lo < 0.5 < hi:
         cal_origins = origins[-cfg.calib_weeks :]
@@ -126,19 +128,25 @@ def fit_global_lgbm(
             n = len(scores)
             level = min(1.0, (hi - lo) * (1 + 1 / n))
             offset = float(np.quantile(scores, level))
+            # Out-of-sample P50 residuals on the calibration window (for MinT covariances).
+            m_mid = _train(fit_df, features, cat, "quantile", cfg, alpha=0.5)
+            oos_residuals = _residuals(cal_df, m_mid.predict(cal_df[features]))
 
     # In-sample residuals on the most recent origins (used for MinT covariance estimates).
     recent = train[train["origin_idx"].isin(origins[-cfg.residual_origins :])]
-    p50 = qmodels.get(0.5, point).predict(recent[features]) * recent["scale"].to_numpy()
-    residuals = pd.DataFrame(
+    residuals = _residuals(recent, qmodels.get(0.5, point).predict(recent[features]))
+    return FittedLGBM(features, point, qmodels, offset, residuals, oos_residuals)
+
+
+def _residuals(rows: pd.DataFrame, scaled_pred: np.ndarray) -> pd.DataFrame:
+    return pd.DataFrame(
         {
-            "s": recent["series_idx"].to_numpy(),
-            "origin": recent["origin_idx"].to_numpy(),
-            "h": recent["h"].to_numpy(),
-            "r": recent["y_raw"].to_numpy() - p50,
+            "s": rows["series_idx"].to_numpy(),
+            "origin": rows["origin_idx"].to_numpy(),
+            "h": rows["h"].to_numpy(),
+            "r": rows["y_raw"].to_numpy() - scaled_pred * rows["scale"].to_numpy(),
         }
     )
-    return FittedLGBM(features, point, qmodels, offset, residuals)
 
 
 def forecast_matrix(

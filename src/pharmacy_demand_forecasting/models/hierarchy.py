@@ -23,7 +23,9 @@ from pharmacy_demand_forecasting.backtest.engine import BacktestSpec, make_cutof
 from pharmacy_demand_forecasting.features.panel import Panel, aggregate_panel
 from pharmacy_demand_forecasting.models.lgbm import LGBMForecasterFactory, forecast_matrix
 
-METHODS = ("base", "bottom_up", "ols", "wls_struct", "mint_shrink")
+METHODS = ("base", "bottom_up", "ols", "wls_struct", "mint_shrink", "mint_shrink_oos")
+# MinT variants differ only in which residuals estimate W: in-sample residuals of the final
+# models on recent training origins, or out-of-sample residuals of the calibration models.
 
 
 @dataclass
@@ -116,6 +118,21 @@ def _residual_matrix(fitted_res: pd.DataFrame, n_series: int, weekly: bool) -> p
     return wide.reindex(columns=range(n_series))
 
 
+def _stack_residuals(
+    agg_res: pd.DataFrame, bottom_res: pd.DataFrame, agg: Panel, bottom: Panel, weekly: bool
+) -> np.ndarray:
+    """(n_samples, n_agg + n_bottom) residual matrix aligned on (origin, horizon) keys."""
+    return pd.concat(
+        [
+            _residual_matrix(agg_res, agg.n_series, weekly),
+            _residual_matrix(bottom_res, bottom.n_series, weekly).rename(
+                columns=lambda c: c + agg.n_series
+            ),
+        ],
+        axis=1,
+    ).to_numpy()
+
+
 def evaluate_hierarchy(
     bottom: Panel,
     hierarchy: Hierarchy,
@@ -142,20 +159,20 @@ def evaluate_hierarchy(
         y_a = S[: len(hierarchy.groups)] @ np.nan_to_num(y_b)
         y_all = np.vstack([y_a, y_b])
         base = np.vstack([base_a, base_b])
-        res = pd.concat(
-            [
-                _residual_matrix(fa.residual_frame, agg.n_series, weekly),
-                _residual_matrix(fb.residual_frame, bottom.n_series, weekly).rename(
-                    columns=lambda c: c + agg.n_series
-                ),
-            ],
-            axis=1,
-        ).to_numpy()
+        res = _stack_residuals(fa.residual_frame, fb.residual_frame, agg, bottom, weekly)
+        oos = res
+        if fa.oos_residual_frame is not None and fb.oos_residual_frame is not None:
+            oos = _stack_residuals(
+                fa.oos_residual_frame, fb.oos_residual_frame, agg, bottom, weekly
+            )
         if weekly:
             base, y_all = _weekly(base), _weekly(y_all)
         actuals.append(y_all)
         for m in METHODS:
-            collected[m].append(reconcile(base, S, m, residuals=res))
+            if m == "mint_shrink_oos":
+                collected[m].append(reconcile(base, S, "mint_shrink", residuals=oos))
+            else:
+                collected[m].append(reconcile(base, S, m, residuals=res))
 
     y = np.concatenate(actuals, axis=1)
     rows = []
