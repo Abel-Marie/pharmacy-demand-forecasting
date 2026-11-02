@@ -2,6 +2,27 @@
 
 All notable changes to this project are documented here. Versions follow SemVer.
 
+## [1.0.0] — 2026-11-02
+
+### Added
+- (R, S) inventory simulator with lost sales; Policy A (moving average + z·σ) vs Policy B
+  (P50 sum + calibrated error quantile), trade-off curves and matched-inventory comparison,
+  per-class reorder recommendations.
+- Databricks source-format notebooks 01–09 and a `databricks.yml` Asset Bundle job.
+- Markdown report generator and Streamlit + Plotly dashboard (forecast explorer, leaderboard,
+  inventory trade-off curves).
+- End-to-end pipeline smoke test and notebook/bundle contract tests.
+
+### Fixed
+- MinTrace covariance is now also estimated from out-of-sample calibration residuals
+  (`mint_shrink_oos`); the in-sample estimate degraded store-level WAPE from 5.9% to 9.5%.
+
+### Results (synthetic data)
+- Matched-inventory stockout-day reduction of Policy B vs A: 35–56% (mean 45.2%) across
+  3 lead times × 3 service levels; unit fill rate within ±0.7 pp.
+- Store hierarchy with out-of-sample MinT: total 2.60%, store type 2.62%, store 5.88% WAPE
+  (base: 4.44% / 2.90% / 5.93%).
+
 ## [0.1.0] — 2026-11-02
 
 ### Added

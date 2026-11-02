@@ -106,3 +106,58 @@ Both backtests are logged as runs (params, per-model metrics, artifacts) and the
 registered as `stores-global-lgbm` v1 and `atc-global-lgbm` v1, promoted to `Production`
 because they beat seasonal naive. MLflow is used when `PDF_MLFLOW_TRACKING_URI` is set; the
 local JSON run log/registry otherwise.
+
+## 2026-11-02 — Fix: MinTrace with out-of-sample residuals
+
+Hypothesis from v0.1.0 confirmed. The calibration models (trained only on origins whose
+targets end before the 4-origin calibration window) now also fit a P50; its residuals on the
+calibration window estimate W for a `mint_shrink_oos` variant.
+
+| Stores (weekly) | Total | Store type | Store |
+|---|---|---|---|
+| Base (incoherent) | 4.44% | 2.90% | 5.93% |
+| MinT-shrink, in-sample W | 2.22% | 2.27% | 9.52% |
+| MinT-shrink, out-of-sample W | 2.60% | 2.62% | **5.88%** |
+
+With out-of-sample W, reconciliation improves every level relative to the base forecasts
+(total −41%, store type −10%, store −1%). The in-sample variant buys a slightly better total
+at the cost of a 61% worse store-level WAPE. On ATC, all methods are within ±1 pp at every
+level (out-of-sample MinT: 19.44% / 25.41% / 42.73%); the 8-class hierarchy is too shallow
+for reconciliation to matter.
+
+## 2026-11-02 — Inventory simulation: z·σ vs forecast-quantile policy (v1.0.0)
+
+Setup: (R, S) periodic review, R = 7 days, lead times {2, 5, 7} days, cycle service levels
+{90, 95, 98}%, lost sales, 52 weekly reviews from 2018-09-26 to 2019-09-24 across the 8 ATC
+classes.
+- Policy A: `MA28·(R+L) + z·σ28·√(R+L)`.
+- Policy B: Σ P50 over R+L plus `q_α·√(Σ P50)`. `q_α` is the α-quantile of standardised
+  protection-interval errors, measured out-of-sample on the preceding 52 weeks with a model
+  trained before that year.
+- Both safety terms are scaled by `k ∈ [0, 3]` to trace inventory/stockout curves. B is
+  interpolated at A's nominal (k = 1) average inventory.
+
+| L | α | A stockout days | B stockout days @ A's inventory | Reduction | A fill rate | B fill rate @ A's inventory |
+|---|---|---|---|---|---|---|
+| 2 | 90% | 90 | 40.0 | 55.6% | 96.5% | 96.6% |
+| 2 | 95% | 59 | 28.5 | 51.7% | 97.3% | 97.1% |
+| 2 | 98% | 36 | 18.9 | 47.6% | 98.0% | 97.5% |
+| 5 | 90% | 102 | 53.1 | 47.9% | 95.3% | 95.3% |
+| 5 | 95% | 76 | 44.8 | 41.1% | 96.2% | 95.8% |
+| 5 | 98% | 55 | 32.2 | 41.4% | 96.9% | 96.3% |
+| 7 | 90% | 117 | 65.2 | 44.3% | 94.5% | 94.5% |
+| 7 | 95% | 80 | 46.5 | 41.9% | 95.4% | 95.1% |
+| 7 | 98% | 58 | 37.5 | 35.3% | 96.3% | 95.6% |
+
+- Stockout days fall by 35–56% (mean 45.2%) at matched inventory. The gain shrinks as lead
+  time and service level grow, where both policies hold a lot of stock anyway.
+- Unit fill rate does **not** improve: it is unchanged at 90% and up to 0.7 pp lower at 98%.
+  A per-class diagnostic (L = 2, α = 95%, both policies at k = 1, simulation window shifted by
+  5 days because only one lead time was simulated) shows why. Policy B holds less N02BE stock
+  (134 vs 160 units on average; stockout days 14 → 17) and more of every low-volume class,
+  where stockout days fall sharply (e.g. N02BA 10 → 0, R03 13 → 5, M01AE 4 → 0). Fill rate is
+  unit-weighted and N02BE is ~47% of units, so it barely moves. If the service agreement is
+  unit fill rate, a per-class fill-rate target should replace cycle service level in Policy B.
+- The calibrated error quantiles `q_α` are 2.7–5.8 standard units, far wider than a Poisson
+  assumption (z = 1.28–2.05). Forecast error and over-dispersion both add to it, which is why
+  the quantile has to be learned and not assumed.
