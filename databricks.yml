@@ -1,0 +1,96 @@
+# Databricks Asset Bundle: one multi-task job, one task per thin notebook (ADR 0001).
+# Deploy with:  databricks bundle validate && databricks bundle deploy -t dev
+bundle:
+  name: pharmacy-demand-forecasting
+
+variables:
+  catalog:
+    description: Unity Catalog catalog for the medallion tables
+    default: main
+  schema:
+    description: Schema (database) for bronze/silver/gold tables
+    default: pharmacy_forecasting
+  node_type_id:
+    default: Standard_D4ds_v5
+
+artifacts:
+  package:
+    type: whl
+    build: uv build --wheel
+    path: .
+
+resources:
+  jobs:
+    pharmacy_demand_forecasting:
+      name: pharmacy-demand-forecasting-${bundle.target}
+      job_clusters:
+        - job_cluster_key: main
+          new_cluster:
+            spark_version: 15.4.x-cpu-ml-scala2.12
+            node_type_id: ${var.node_type_id}
+            num_workers: 0
+            spark_conf:
+              spark.databricks.cluster.profile: singleNode
+              spark.master: "local[*]"
+            custom_tags:
+              ResourceClass: SingleNode
+            spark_env_vars:
+              PDF_DATA_DIR: /Volumes/${var.catalog}/${var.schema}/data
+      tasks:
+        - task_key: bronze_ingest
+          job_cluster_key: main
+          notebook_task: { notebook_path: ./notebooks/01_bronze_ingest.py }
+          libraries: [{ whl: ./dist/*.whl }]
+        - task_key: silver_clean_validate
+          depends_on: [{ task_key: bronze_ingest }]
+          job_cluster_key: main
+          notebook_task: { notebook_path: ./notebooks/02_silver_clean_validate.py }
+          libraries: [{ whl: ./dist/*.whl }]
+        - task_key: eda
+          depends_on: [{ task_key: silver_clean_validate }]
+          job_cluster_key: main
+          notebook_task: { notebook_path: ./notebooks/03_eda.py }
+          libraries: [{ whl: ./dist/*.whl }]
+        - task_key: gold_features
+          depends_on: [{ task_key: silver_clean_validate }]
+          job_cluster_key: main
+          notebook_task: { notebook_path: ./notebooks/04_gold_features.py }
+          libraries: [{ whl: ./dist/*.whl }]
+        - task_key: train_baselines
+          depends_on: [{ task_key: gold_features }]
+          job_cluster_key: main
+          notebook_task: { notebook_path: ./notebooks/05_train_baselines.py }
+          libraries: [{ whl: ./dist/*.whl }]
+        - task_key: train_global_lgbm
+          depends_on: [{ task_key: gold_features }]
+          job_cluster_key: main
+          notebook_task: { notebook_path: ./notebooks/06_train_global_lgbm.py }
+          libraries: [{ whl: ./dist/*.whl }]
+        - task_key: backtest_evaluate
+          depends_on: [{ task_key: train_baselines }, { task_key: train_global_lgbm }]
+          job_cluster_key: main
+          notebook_task: { notebook_path: ./notebooks/07_backtest_evaluate.py }
+          libraries: [{ whl: ./dist/*.whl }]
+        - task_key: inventory_simulation
+          depends_on: [{ task_key: backtest_evaluate }]
+          job_cluster_key: main
+          notebook_task: { notebook_path: ./notebooks/08_inventory_simulation.py }
+          libraries: [{ whl: ./dist/*.whl }]
+        - task_key: report
+          depends_on: [{ task_key: inventory_simulation }, { task_key: eda }]
+          job_cluster_key: main
+          notebook_task: { notebook_path: ./notebooks/09_report.py }
+          libraries: [{ whl: ./dist/*.whl }]
+      schedule:
+        quartz_cron_expression: "0 0 6 ? * MON"
+        timezone_id: UTC
+        pause_status: PAUSED
+
+targets:
+  dev:
+    mode: development
+    default: true
+  prod:
+    mode: production
+    variables:
+      schema: pharmacy_forecasting_prod

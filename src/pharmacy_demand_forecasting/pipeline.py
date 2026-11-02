@@ -6,7 +6,8 @@ Stages map one-to-one onto the Databricks notebooks / bundle tasks:
   gold      → 04 gold feature tables
   backtest  → 05 baselines, 06 global LightGBM, 07 backtest evaluation + hierarchy
   inventory → 08 (R, S) inventory policy simulation
-  eval      → backtest + inventory
+  report    → 09 Markdown report
+  eval      → backtest + inventory + report
   all       → every stage in order
 """
 
@@ -53,6 +54,7 @@ from pharmacy_demand_forecasting.models.lgbm import (
     feature_importance,
 )
 from pharmacy_demand_forecasting.models.tracking import Tracker
+from pharmacy_demand_forecasting.reporting.report import build_report
 from pharmacy_demand_forecasting.validation.silver import build_silver
 
 log = logging.getLogger("pharmacy_demand_forecasting")
@@ -240,7 +242,13 @@ def stage_inventory(settings: Settings, fast: bool = False) -> pd.DataFrame:
     return table
 
 
-STAGES = ("data", "eda", "gold", "backtest", "inventory", "eval", "all")
+def stage_report(settings: Settings) -> Path:
+    path = build_report(settings)
+    log.info("report written to %s", path)
+    return path
+
+
+STAGES = ("data", "eda", "gold", "backtest", "inventory", "report", "eval", "all")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -267,6 +275,8 @@ def main(argv: list[str] | None = None) -> None:
             stage_backtest(settings, runs)
     if stage in {"inventory", "eval", "all"}:
         stage_inventory(settings, fast=args.fast)
+    if stage in {"report", "eval", "all"}:
+        stage_report(settings)
 
 
 if __name__ == "__main__":
