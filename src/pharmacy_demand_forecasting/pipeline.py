@@ -5,7 +5,8 @@ Stages map one-to-one onto the Databricks notebooks / bundle tasks:
   eda       → 03 exploratory analysis
   gold      → 04 gold feature tables
   backtest  → 05 baselines, 06 global LightGBM, 07 backtest evaluation + hierarchy
-  eval      → backtest (+ later stages as they are added)
+  inventory → 08 (R, S) inventory policy simulation
+  eval      → backtest + inventory
   all       → every stage in order
 """
 
@@ -32,6 +33,12 @@ from pharmacy_demand_forecasting.config import Settings, get_settings, load_conf
 from pharmacy_demand_forecasting.eda.analysis import eda_report, run_eda
 from pharmacy_demand_forecasting.features.gold import FeatureBuilder, training_origins
 from pharmacy_demand_forecasting.features.panel import Panel, atc_panel, store_panel
+from pharmacy_demand_forecasting.inventory.simulator import (
+    matched_inventory_comparison,
+    order_up_to,
+    prepare_inputs,
+    trade_off_curves,
+)
 from pharmacy_demand_forecasting.io.bronze import ingest_bronze
 from pharmacy_demand_forecasting.models.baselines import make_baseline
 from pharmacy_demand_forecasting.models.hierarchy import (
@@ -177,7 +184,63 @@ def stage_backtest(settings: Settings, runs: dict[str, DatasetRun]) -> dict[str,
     return summary
 
 
-STAGES = ("data", "eda", "gold", "backtest", "eval", "all")
+def stage_inventory(settings: Settings, fast: bool = False) -> pd.DataFrame:
+    conf = load_conf()
+    inv = conf["inventory"]
+    panel = atc_panel(settings)
+    cfg = _lgbm_config(conf["atc"], fast)
+    leads, alphas = list(inv["lead_times_days"]), list(inv["service_levels"])
+    sim_weeks = 26 if fast else int(inv["sim_weeks"])
+    inputs, dates = prepare_inputs(
+        panel, cfg, inv["review_period_days"], leads, alphas, sim_weeks, inv["ma_window_days"]
+    )
+    curves = trade_off_curves(inputs, leads, alphas)
+    table = matched_inventory_comparison(curves)
+    out_dir = settings.artifacts_dir / "inventory"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    curves.to_csv(out_dir / "curves.csv", index=False)
+    table.to_csv(out_dir / "matched_inventory.csv", index=False)
+
+    # Current recommendation: order-up-to levels at the last review of the window.
+    recs = []
+    for lead in leads:
+        for a in alphas:
+            s_a = order_up_to(inputs, "A", lead, a, 1.0)[:, -1]
+            s_b = order_up_to(inputs, "B", lead, a, 1.0)[:, -1]
+            for cls, va, vb in zip(panel.series_ids, s_a, s_b, strict=True):
+                recs.append(
+                    {
+                        "atc_class": cls,
+                        "lead_time": lead,
+                        "service_level": a,
+                        "order_up_to_A": va,
+                        "order_up_to_B": vb,
+                    }
+                )
+    pd.DataFrame(recs).to_csv(out_dir / "reorder_recommendations.csv", index=False)
+
+    with Tracker(settings).run("inventory-simulation") as tr:
+        tr.log_params(
+            {
+                "review_days": inv["review_period_days"],
+                "lead_times": leads,
+                "service_levels": alphas,
+                "sim_start": str(dates[0].date()),
+                "sim_end": str(dates[-1].date()),
+            }
+        )
+        tr.log_metrics({"mean_stockout_day_reduction": table["stockout_day_reduction"].mean()})
+        tr.log_artifact(out_dir / "matched_inventory.csv")
+    log.info(
+        "inventory (%s → %s):\n%s",
+        dates[0].date(),
+        dates[-1].date(),
+        table.round(3).to_string(index=False),
+    )
+    return table
+
+
+STAGES = ("data", "eda", "gold", "backtest", "inventory", "eval", "all")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -202,6 +265,8 @@ def main(argv: list[str] | None = None) -> None:
             stage_gold(settings, runs)
         if stage in {"backtest", "eval", "all"}:
             stage_backtest(settings, runs)
+    if stage in {"inventory", "eval", "all"}:
+        stage_inventory(settings, fast=args.fast)
 
 
 if __name__ == "__main__":
