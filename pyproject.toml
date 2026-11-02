@@ -1,6 +1,6 @@
 [project]
 name = "pharmacy-demand-forecasting"
-version = "0.0.1"
+version = "0.1.0"
 description = "Multi-store and drug-class pharmacy demand forecasting turned into reorder points."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
