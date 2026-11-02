@@ -78,19 +78,16 @@ def german_state_holidays(dates: pd.DatetimeIndex) -> pd.Series:
     """Rossmann-style StateHoliday codes: 'a' public, 'b' Easter, 'c' Christmas, '0' none."""
     years = sorted(set(dates.year))
     cal = holidays.country_holidays("DE", years=years, language="en_US")
-    codes = pd.Series("0", index=dates)
+    by_day: dict[pd.Timestamp, str] = {}
     for day, name in cal.items():
-        ts = pd.Timestamp(day)
-        if ts not in codes.index:
-            continue
         lname = name.lower()
         if "easter" in lname or "good friday" in lname:
-            codes[ts] = "b"
+            by_day[pd.Timestamp(day)] = "b"
         elif "christmas" in lname:
-            codes[ts] = "c"
+            by_day[pd.Timestamp(day)] = "c"
         else:
-            codes[ts] = "a"
-    return codes
+            by_day[pd.Timestamp(day)] = "a"
+    return pd.Series([by_day.get(d, "0") for d in dates], index=dates)
 
 
 def school_holiday_matrix(dates: pd.DatetimeIndex, rng: np.random.Generator) -> np.ndarray:
@@ -217,9 +214,9 @@ def generate_rossmann(
     hol_open = rng.random(n_stores) < 0.03
     open_[np.ix_(~hol_open, is_public_hol)] = 0
     # Refurbishment closures (~8% of stores, 1-6 week blocks).
-    for i in np.flatnonzero(rng.random(n_stores) < 0.08):
+    for j in np.flatnonzero(rng.random(n_stores) < 0.08):
         start = int(rng.integers(30, n_days - 60))
-        open_[i, start : start + int(rng.integers(7, 43))] = 0
+        open_[j, start : start + int(rng.integers(7, 43))] = 0
 
     # ---- demand level -------------------------------------------------------------------
     type_mult = {"a": 1.0, "b": 1.75, "c": 1.0, "d": 1.02}
@@ -245,8 +242,8 @@ def generate_rossmann(
     promo_uplift = rng.uniform(0.18, 0.42, n_stores)
     level *= 1 + promo_uplift[:, None] * promo
     level *= 1 + 0.04 * school
-    for i in np.flatnonzero(comp_open_idx >= 0):
-        level[i, comp_open_idx[i] :] *= rng.uniform(0.80, 0.93)
+    for j in np.flatnonzero(comp_open_idx >= 0):
+        level[j, comp_open_idx[j] :] *= rng.uniform(0.80, 0.93)
 
     # Catch-up demand around closures.
     closed = open_ == 0

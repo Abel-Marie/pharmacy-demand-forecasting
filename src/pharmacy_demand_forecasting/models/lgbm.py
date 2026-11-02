@@ -138,7 +138,7 @@ def fit_global_lgbm(
     return FittedLGBM(features, point, qmodels, offset, residuals, oos_residuals)
 
 
-def _residuals(rows: pd.DataFrame, scaled_pred: np.ndarray) -> pd.DataFrame:
+def _residuals(rows: pd.DataFrame, scaled_pred: Any) -> pd.DataFrame:
     return pd.DataFrame(
         {
             "s": rows["series_idx"].to_numpy(),

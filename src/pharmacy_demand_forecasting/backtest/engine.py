@@ -11,6 +11,7 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -86,7 +87,8 @@ def run_backtest(
     panel: Panel, forecasters: dict[str, Forecaster], spec: BacktestSpec
 ) -> BacktestResult:
     cutoffs = make_cutoffs(panel.n_dates, spec)
-    rows, frames = [], []
+    rows: list[dict[str, Any]] = []
+    frames: list[pd.DataFrame] = []
     pooled: dict[str, dict[str, list[np.ndarray]]] = {}
     for cutoff in cutoffs:
         y, avail = _window(panel, cutoff, spec.horizon)
@@ -125,7 +127,7 @@ def run_backtest(
             quantiles={float(k[1:]): np.concatenate(v) for k, v in p.items() if k.startswith("q")},
         )
         m = score(y, fc, np.concatenate(p["scale"]), np.concatenate(p["scale_sq"]))
-        secs = sum(r["seconds"] for r in rows if r["model"] == name)
+        secs = sum(float(r["seconds"]) for r in rows if r["model"] == name)
         rows.append({"model": name, "cutoff": "pooled", **m, "seconds": secs})
     return BacktestResult(pd.DataFrame(rows), pd.concat(frames, ignore_index=True))
 

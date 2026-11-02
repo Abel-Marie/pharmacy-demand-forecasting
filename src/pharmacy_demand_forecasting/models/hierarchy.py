@@ -112,7 +112,7 @@ def _residual_matrix(fitted_res: pd.DataFrame, n_series: int, weekly: bool) -> p
     df = fitted_res.copy()
     if weekly:
         df["h"] = (df["h"] - 1) // 7
-        df = df.groupby(["s", "origin", "h"], as_index=False)["r"].sum()
+        df = df.groupby(["s", "origin", "h"], as_index=False).agg(r=("r", "sum"))
     df["key"] = df["origin"] * 1000 + df["h"]
     wide = df.pivot_table(index="key", columns="s", values="r")
     return wide.reindex(columns=range(n_series))

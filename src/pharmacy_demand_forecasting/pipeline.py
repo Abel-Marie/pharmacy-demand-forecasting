@@ -97,6 +97,14 @@ def dataset_runs(settings: Settings, fast: bool = False) -> dict[str, DatasetRun
     return out
 
 
+def _wape(row: pd.Series) -> float:
+    return float(row.to_dict()["wape"])
+
+
+def _float_dict(row: pd.Series) -> dict[str, float]:
+    return {str(k): float(v) for k, v in row.items()}
+
+
 def stage_data(settings: Settings) -> None:
     ingest_bronze(settings)
     build_silver(settings)
@@ -153,8 +161,8 @@ def stage_backtest(settings: Settings, runs: dict[str, DatasetRun]) -> dict[str,
         fitted.quantile_models[0.5].save_model(str(model_path))
 
         metrics = table.set_index("model")
-        lgbm = metrics.loc["lgbm_quantile"]
-        snaive = metrics.loc["seasonal_naive"]
+        lgbm = pd.Series(metrics.loc["lgbm_quantile"])
+        snaive = pd.Series(metrics.loc["seasonal_naive"])
         with tracker.run(f"backtest-{name}") as tr:
             tr.log_params(
                 {
@@ -167,17 +175,17 @@ def stage_backtest(settings: Settings, runs: dict[str, DatasetRun]) -> dict[str,
                 }
             )
             for model, row in metrics.iterrows():
-                tr.log_metrics(row.drop("seconds").to_dict(), prefix=f"{model}.")
+                tr.log_metrics(_float_dict(row.drop("seconds")), prefix=f"{model}.")
             tr.log_artifact(out_dir / f"{name}_metrics.csv")
             tr.log_artifact(model_path)
         stage = "Production" if lgbm["wape"] < snaive["wape"] else "Staging"
         tracker.register_model(
-            f"{name}-global-lgbm", model_path, lgbm.drop("seconds").to_dict(), stage=stage
+            f"{name}-global-lgbm", model_path, _float_dict(lgbm.drop("seconds")), stage=stage
         )
         summary[name] = {
             "pooled": table.round(4).to_dict(orient="records"),
             "hierarchy": run.hierarchy.round(4).to_dict(orient="records"),
-            "wape_improvement_vs_seasonal_naive": float(1 - lgbm["wape"] / snaive["wape"]),
+            "wape_improvement_vs_seasonal_naive": 1 - _wape(lgbm) / _wape(snaive),
             "seconds": round(time.perf_counter() - t0, 1),
         }
         log.info("%s backtest:\n%s", name, table.round(4).to_string(index=False))
