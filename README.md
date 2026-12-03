@@ -1,4 +1,5 @@
 # pharmacy-demand-forecasting
+[![ci](https://github.com/Abel-Marie/pharmacy-demand-forecasting/actions/workflows/ci.yml/badge.svg)](https://github.com/Abel-Marie/pharmacy-demand-forecasting/actions/workflows/ci.yml)
 
 Daily demand forecasts with calibrated uncertainty (P10 / P50 / P90) for a 1,115-store
 drugstore chain and for 8 ATC drug classes, turned into reorder points and stress-tested in an
